@@ -1,9 +1,13 @@
 from fastapi import FastAPI, HTTPException, Query
 from youtube_transcript_api import YouTubeTranscriptApi
 from youtube_transcript_api._errors import (
+    AgeRestricted,
+    InvalidVideoId,
     NoTranscriptFound,
+    RequestBlocked,
     TranscriptsDisabled,
     VideoUnavailable,
+    VideoUnplayable,
 )
 
 app = FastAPI(title="YouTube Transcriber", version="1.0.0")
@@ -22,6 +26,8 @@ def transcribe(
 ):
     try:
         transcript = ytt.fetch(video_id, languages=[lang])
+    except InvalidVideoId:
+        raise HTTPException(status_code=400, detail="Invalid video ID.")
     except TranscriptsDisabled:
         raise HTTPException(status_code=422, detail="Transcripts are disabled for this video.")
     except NoTranscriptFound:
@@ -29,10 +35,14 @@ def transcribe(
             status_code=404,
             detail=f"No transcript found for language '{lang}'.",
         )
-    except VideoUnavailable:
-        raise HTTPException(status_code=404, detail="Video not found.")
+    except (VideoUnavailable, VideoUnplayable):
+        raise HTTPException(status_code=404, detail="Video not found or not playable.")
+    except AgeRestricted:
+        raise HTTPException(status_code=403, detail="Video is age-restricted.")
+    except RequestBlocked:
+        raise HTTPException(status_code=403, detail="Request was blocked by YouTube.")
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise HTTPException(status_code=422, detail=f"Could not retrieve transcript: {type(exc).__name__}")
 
     segments = [
         {"text": s.text, "start": s.start, "duration": s.duration}
